@@ -1,4 +1,4 @@
-"""사용법: python train.py 서울_ASOS_시간자료.csv [추가CSV ...]"""
+"""사용법: python train.py 서울_시간자료.csv [추가CSV ...]"""
 import csv
 import io
 import json
@@ -27,17 +27,34 @@ def observations(paths):
             text = raw.decode("utf-8-sig")
         except UnicodeDecodeError:
             text = raw.decode("cp949")
-        rows = csv.DictReader(io.StringIO(text))
-        required = {"지점", "일시", "전운량(10분위)", "일사(MJ/m2)"}
+        stream = io.StringIO(text)
+        rows = csv.DictReader(stream)
+        meteo = "utc_offset_seconds" in (rows.fieldnames or [])
+        if meteo:
+            metadata = next(rows)
+            if (metadata["timezone"] != "Asia/Seoul"
+                    or abs(float(metadata["latitude"]) - 37.57) > 0.2
+                    or abs(float(metadata["longitude"]) - 126.97) > 0.2):
+                raise ValueError(f"{path}: 서울 격자와 KST 자료가 필요합니다.")
+            for line in stream:
+                if line.strip():
+                    rows = csv.DictReader(stream, fieldnames=next(csv.reader([line])))
+                    break
+            time, cover, energy = "time", "cloud_cover (%)", "shortwave_radiation (W/m²)"
+            required = {time, cover, energy}
+        else:
+            time, cover, energy = "일시", "전운량(10분위)", "일사(MJ/m2)"
+            required = {"지점", time, cover, energy}
         if not required.issubset(rows.fieldnames or []):
             raise ValueError(f"{path}: 필요한 열 {required}")
         for row in rows:
-            if row["지점"].strip() != "108":
+            if not meteo and row["지점"].strip() != "108":
                 continue
             try:
-                end = datetime.fromisoformat(row["일시"])
-                x = features(end, float(row["전운량(10분위)"]))
-                y = float(row["일사(MJ/m2)"])
+                end = datetime.fromisoformat(row[time])
+                cloud = float(row[cover]) / (10 if meteo else 1)
+                x = features(end, cloud)
+                y = float(row[energy]) * (0.0036 if meteo else 1)
             except (TypeError, ValueError):
                 continue
             if math.isfinite(y) and y >= 0:
