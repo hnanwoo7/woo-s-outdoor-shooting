@@ -23,7 +23,7 @@ def sun(end):
 
 def features(end, cloud):
     altitude, _ = sun(end)
-    if end.minute or end.second or end.microsecond or not 0 <= cloud <= 10 or altitude <= 0:
+    if end.tzinfo or end.minute or end.second or end.microsecond or not 0 <= cloud <= 10 or altitude <= 0:
         raise ValueError("주간의 정시(KST) 및 전운량 0~10을 입력하세요.")
     height = sin(radians(altitude))
     return [height, cloud / 10, height * (1 - (cloud / 10)**2)]
