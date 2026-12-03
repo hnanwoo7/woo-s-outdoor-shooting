@@ -60,9 +60,57 @@ def stable(model, args):
           ", ".join(f"{level:.2f}" for level in levels) + f" MJ/m² | 변화폭 {spread:.2f} MJ/m²")
 
 
+def ask(label, example):
+    return input(f"{label} [{example}]: ").strip() or example
+
+
+def menu(model):
+    print("서울 야외 촬영 자연광 도우미 (한국 시각)")
+    print("전운량은 하늘을 덮은 구름의 정도입니다. 맑음 0, 절반 5, 완전히 흐림 10.")
+    print("각 질문에서 Enter를 누르면 대괄호 속 예시값을 사용합니다.")
+    while True:
+        try:
+            print("\n1. 한 시간의 빛 예측   2. 전날 숏과 이어 찍기   3. 연속 촬영 구간 찾기   0. 종료")
+            choice = input("기능 번호: ").strip()
+            if choice == "0":
+                return
+            if choice == "1":
+                end = datetime.fromisoformat(ask("예측할 한 시간의 끝 (13~14시라면 14:00)", "2026-12-05 14:00"))
+                cloud = float(ask("예상 전운량 (0~10)", "5"))
+                value = predict(model, end, cloud)
+                print(f"{end - timedelta(hours=1):%Y-%m-%d %H:%M} ~ {end:%H:%M} 예상 일사량 {value:.2f} MJ/m²")
+            elif choice in ("2", "3"):
+                args = argparse.Namespace()
+                if choice == "2":
+                    args.reference_end = datetime.fromisoformat(ask("기준 숏 촬영 구간의 끝", "2026-12-04 14:00"))
+                    args.reference_energy = float(ask("기준 일사량 (MJ/m², 기록이 없으면 기능 1의 추정값 사용 가능)", "1.2"))
+                    args.angle = float(ask("허용할 태양 방위각 차이 (도)", "30"))
+                    if not 0 <= args.angle <= 180:
+                        raise ValueError("허용 방위각은 0~180°입니다.")
+                    start = "2026-12-05 11:00"
+                else:
+                    args.hours = int(ask("몇 시간 연속으로 촬영할까요? (2 이상)", "2"))
+                    args.minimum = float(ask("매시간 확보할 최소 일사량 (MJ/m²)", "0.6"))
+                    start = "2026-12-05 10:00"
+                args.start = datetime.fromisoformat(ask("첫 후보 구간의 시작", start))
+                values = ask("첫 후보부터 한 시간씩 예상 전운량 입력 (공백으로 구분)", "7 6 5 4 5")
+                args.clouds = [float(v) for v in values.split()]
+                if choice == "2":
+                    match(model, args)
+                else:
+                    stable(model, args)
+            else:
+                print("0, 1, 2, 3 중에서 선택하세요.")
+        except ValueError as exc:
+            print(f"입력 형식을 확인하고 기능을 다시 선택하세요. ({exc})")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return
+
+
 def main():
     parser = argparse.ArgumentParser(description="서울 야외 촬영 자연광 도우미 (KST)")
-    modes = parser.add_subparsers(dest="mode", required=True)
+    modes = parser.add_subparsers(dest="mode", required=False)
     one = modes.add_parser("predict", help="직전 한 시간 일사량 예측")
     one.add_argument("end", type=datetime.fromisoformat)
     one.add_argument("cloud", type=float, help="전운량 0~10")
@@ -80,6 +128,8 @@ def main():
     args = parser.parse_args()
     try:
         model = joblib.load(Path(__file__).with_name("daylight.joblib"))
+        if args.mode is None:
+            menu(model)
         if args.mode == "stable":
             stable(model, args)
         if args.mode == "match":
